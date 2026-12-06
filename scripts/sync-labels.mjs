@@ -127,25 +127,28 @@ export function computeLabelPlan(existingLabels, desiredLabels, { renames = {}, 
   return actions;
 }
 
-async function githubRequest(token, url, { method = 'GET', body, fetchImpl = fetch } = {}) {
-  const res = await fetchImpl(url, {
-    method,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) {
+async function githubRequest(token, url, { method = 'GET', body, fetchImpl = fetch, retries = 3 } = {}) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const res = await fetchImpl(url, {
+      method,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.ok) {
+      return res.status === 204 ? null : res.json();
+    }
     const text = await res.text();
+    if ((res.status >= 500 || res.status === 429) && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      continue;
+    }
     throw new Error(`GitHub API ${method} ${url} failed (${res.status}): ${text}`);
   }
-  if (res.status === 204) {
-    return null;
-  }
-  return res.json();
 }
 
 async function listAllLabels(token, owner, repo, fetchImpl = fetch) {
@@ -165,13 +168,16 @@ async function listAllLabels(token, owner, repo, fetchImpl = fetch) {
 }
 
 async function migrateLabelIssues(token, owner, repo, fromLabel, toLabel, fetchImpl = fetch) {
-  for (let page = 1; page <= 50; page += 1) {
+  for (let batch = 0; batch < 50; batch += 1) {
     const q = encodeURIComponent(fromLabel);
     const items = await githubRequest(
       token,
-      `https://api.github.com/repos/${owner}/${repo}/issues?state=all&labels=${q}&per_page=100&page=${page}`,
+      `https://api.github.com/repos/${owner}/${repo}/issues?state=all&labels=${q}&per_page=100&page=1`,
       { fetchImpl },
     );
+    if (items.length === 0) {
+      break;
+    }
     for (const item of items) {
       await githubRequest(
         token,
