@@ -5,7 +5,10 @@ import {
   buildIssuePayload,
   buildPullRequestPayload,
   buildReleasePayload,
+  formatBody,
+  postDiscordWebhook,
   routeGitHubEvent,
+  wrapUrls,
 } from './discord-bridge.mjs';
 
 test('skips automated dependency bot pull requests', () => {
@@ -179,4 +182,109 @@ test('buildDiscussionPayload ignores unsupported actions', () => {
     discussion: { number: 1, title: 'x', html_url: 'https://example.com', user: { login: 'u' } },
   });
   assert.equal(ignored, null);
+});
+
+test('skips automated bot issues for both opened and labeled events', () => {
+  const opened = buildIssuePayload({
+    action: 'opened',
+    repository: { name: 'BMAD-METHOD' },
+    issue: {
+      number: 10,
+      html_url: 'https://github.com/bmad-code-org/BMAD-METHOD/issues/10',
+      title: 'Automated report',
+      user: { login: 'github-actions[bot]' },
+      labels: [],
+      body: 'Auto-generated',
+    },
+  });
+  const labeled = buildIssuePayload({
+    action: 'labeled',
+    repository: { name: 'BMAD-METHOD' },
+    label: { name: 'help wanted' },
+    issue: {
+      number: 10,
+      html_url: 'https://github.com/bmad-code-org/BMAD-METHOD/issues/10',
+      title: 'Automated report',
+      user: { login: 'dependabot[bot]' },
+      labels: [{ name: 'help wanted' }],
+      body: 'Auto-generated',
+    },
+  });
+  assert.equal(opened, null);
+  assert.equal(labeled, null);
+});
+
+test('wrapUrls excludes Markdown link delimiters while preserving balanced parens in URLs', () => {
+  assert.equal(
+    wrapUrls('See [guide](https://example.com/guide) and [wiki](https://en.wikipedia.org/wiki/Foo_(bar)).'),
+    'See [guide](<https://example.com/guide>) and [wiki](<https://en.wikipedia.org/wiki/Foo_(bar)>).',
+  );
+  assert.equal(
+    wrapUrls('See https://example.com/a_b and <https://already.wrapped/x>'),
+    'See <https://example.com/a_b> and <https://already.wrapped/x>',
+  );
+  assert.equal(
+    formatBody('See [guide](https://example.com/guide)'),
+    ' · See \\[guide\\]\\(<https://example.com/guide>\\)',
+  );
+});
+
+test('postDiscordWebhook honors full Retry-After delay across bounded sleep chunks', async () => {
+  const sleeps = [];
+  let calls = 0;
+  const fakeFetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return { ok: false, status: 429, headers: new Headers({ 'Retry-After': '65' }) };
+    }
+    return { ok: true, status: 204, headers: new Headers() };
+  };
+  const res = await postDiscordWebhook(
+    'https://discord.invalid/webhook',
+    { content: 'hi', allowed_mentions: { parse: [] } },
+    {
+      retries: 2,
+      sleepChunkMs: 30_000,
+      fetchImpl: fakeFetch,
+      sleepImpl: async (ms) => {
+        sleeps.push(ms);
+      },
+    },
+  );
+  assert.deepEqual(res, { sent: true, status: 204 });
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [30_000, 30_000, 5_000]);
+});
+
+test('routeGitHubEvent accepts pull_request_target for fork PR notifications', async () => {
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body) });
+    return { ok: true, status: 204 };
+  };
+  const res = await routeGitHubEvent(
+    {
+      eventName: 'pull_request_target',
+      payload: {
+        action: 'opened',
+        repository: { name: 'bmad-installer' },
+        pull_request: {
+          merged: false,
+          number: 42,
+          html_url: 'https://github.com/bmad-code-org/bmad-installer/pull/42',
+          title: 'feat: fork contribution',
+          user: { login: 'contributor' },
+          labels: [],
+          body: 'External fork PR.',
+        },
+      },
+    },
+    {
+      githubFeedWebhook: 'https://discord.invalid/feed',
+      fetchImpl: fakeFetch,
+    },
+  );
+  assert.deepEqual(res, { sent: true, status: 204 });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].body.content, /^🔀 `bmad-installer` \*\*\[New PR #42:/);
 });

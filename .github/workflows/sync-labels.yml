@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
@@ -34,11 +36,16 @@ jobs:
 
       - name: Run label sync
         env:
+          ORG_LABEL_SYNC_TOKEN: ${{ secrets.ORG_LABEL_SYNC_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.ORG_LABEL_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_REPO: ${{ inputs.repo }}
           APPLY_CHANGES: ${{ inputs.apply }}
           PRUNE_LEGACY: ${{ inputs.prune }}
         run: |
+          if [ "$APPLY_CHANGES" = "true" ] && [ -z "$ORG_LABEL_SYNC_TOKEN" ]; then
+            echo "::error::ORG_LABEL_SYNC_TOKEN secret is required when apply=true (fallback GITHUB_TOKEN is read-only and repository-scoped)."
+            exit 1
+          fi
           args=()
           if [ -n "$TARGET_REPO" ]; then
             args+=(--repo "$TARGET_REPO")

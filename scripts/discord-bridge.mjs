@@ -2,11 +2,11 @@
 // Consumed by `.github/workflows/discord-bridge.yml` across bmad-code-org repositories.
 
 export const DISCORD_MAX_CONTENT = 2000;
-const MAX_RETRY_AFTER_MS = 30_000;
+const SLEEP_CHUNK_MS = 30_000;
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const MARKDOWN_SPECIAL_RE = /[[\]\\*_()`~]/g;
 const WRAPPED_URL_RE = /<https?:\/\/[^\s<>]+>/g;
-const BARE_URL_RE = /https?:\/\/[^\s<>]+/g;
+const URL_CANDIDATE_RE = /<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>]+/g;
 const TRAILING_URL_RE = /<?https?:\/\/\S*$/;
 
 const IGNORED_BOT_LOGINS = new Set([
@@ -86,15 +86,54 @@ export function stripTrailingUrl(text) {
   return text.replace(TRAILING_URL_RE, '');
 }
 
-export function wrapUrls(text) {
-  return text.replaceAll(BARE_URL_RE, (url, offset, full) => {
-    const prev = offset > 0 ? full[offset - 1] : '';
-    const next = full[offset + url.length] ?? '';
-    if (prev === '<' && next === '>') {
-      return url;
+function extractBalancedUrl(raw) {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let end = 0;
+  while (end < raw.length) {
+    const ch = raw[end];
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth === 0) {
+        break;
+      }
+      parenDepth -= 1;
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      if (bracketDepth === 0) {
+        break;
+      }
+      bracketDepth -= 1;
     }
-    return `<${url}>`;
-  });
+    end += 1;
+  }
+  return raw.slice(0, end);
+}
+
+export function wrapUrls(text) {
+  const input = String(text ?? '');
+  const re = new RegExp(URL_CANDIDATE_RE.source, 'g');
+  let out = '';
+  let lastIndex = 0;
+  let match;
+  while ((match = re.exec(input)) !== null) {
+    const start = match.index;
+    const token = match[0];
+    out += input.slice(lastIndex, start);
+    if (token.startsWith('<') && token.endsWith('>')) {
+      out += token;
+      lastIndex = start + token.length;
+    } else {
+      const url = extractBalancedUrl(token);
+      out += `<${url}>`;
+      lastIndex = start + url.length;
+      re.lastIndex = lastIndex;
+    }
+  }
+  out += input.slice(lastIndex);
+  return out;
 }
 
 export function escapeDiscordMarkdown(text) {
@@ -189,6 +228,9 @@ export function buildPullRequestPayload(event, { maxTitle = 100, maxBody = 250 }
 
 export function buildIssuePayload(event, { maxTitle = 100, maxBody = 250 } = {}) {
   const issue = event.issue;
+  if (isIgnoredBot(issue?.user?.login)) {
+    return null;
+  }
   const repoName = event.repository?.name;
   const user = escapeDiscordMarkdown(issue.user?.login ?? 'unknown');
 
@@ -260,7 +302,7 @@ export function buildDiscussionPayload(event, { maxTitle = 100, maxBody = 250 } 
   };
 }
 
-export function parseRetryAfterMs(response, defaultDelayMs, maxDelayMs = MAX_RETRY_AFTER_MS) {
+export function parseRetryAfterMs(response, defaultDelayMs, maxDelayMs = Number.POSITIVE_INFINITY) {
   const raw = response?.headers?.get?.('retry-after') ?? response?.headers?.get?.('x-ratelimit-reset-after');
   if (!raw) {
     return defaultDelayMs;
@@ -277,13 +319,23 @@ export function parseRetryAfterMs(response, defaultDelayMs, maxDelayMs = MAX_RET
   return defaultDelayMs;
 }
 
+async function sleepFullDelay(totalMs, sleepImpl, chunkMs = SLEEP_CHUNK_MS) {
+  let remaining = totalMs;
+  while (remaining > 0) {
+    const step = chunkMs > 0 ? Math.min(remaining, chunkMs) : remaining;
+    await sleepImpl(step);
+    remaining -= step;
+  }
+}
+
 export async function postDiscordWebhook(
   webhook,
   payload,
   {
     retries = 2,
     retryDelayMs = 1000,
-    maxRetryDelayMs = MAX_RETRY_AFTER_MS,
+    maxRetryDelayMs = Number.POSITIVE_INFINITY,
+    sleepChunkMs = SLEEP_CHUNK_MS,
     fetchImpl = fetch,
     sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = {},
@@ -317,7 +369,7 @@ export async function postDiscordWebhook(
       lastError = error;
     }
     if (attempt < retries && waitMs > 0) {
-      await sleepImpl(waitMs);
+      await sleepFullDelay(waitMs, sleepImpl, sleepChunkMs);
     }
   }
   throw lastError;
@@ -340,7 +392,7 @@ export async function routeGitHubEvent(
   let targetWebhook = githubFeedWebhook;
   let body = null;
 
-  if (eventName === 'pull_request') {
+  if (eventName === 'pull_request' || eventName === 'pull_request_target') {
     body = buildPullRequestPayload(payload, { maxTitle, maxBody });
   } else if (eventName === 'issues') {
     body = buildIssuePayload(payload, { maxTitle, maxBody });

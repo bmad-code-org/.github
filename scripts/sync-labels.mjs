@@ -127,7 +127,56 @@ export function computeLabelPlan(existingLabels, desiredLabels, { renames = {}, 
   return actions;
 }
 
-async function githubRequest(token, url, { method = 'GET', body, fetchImpl = fetch, retries = 3 } = {}) {
+const DEFAULT_RATE_LIMIT_DELAY_MS = 60_000;
+
+function isGitHubRateLimitResponse(res, bodyText) {
+  if (res.status === 429) {
+    return true;
+  }
+  if (res.status !== 403) {
+    return false;
+  }
+  const retryAfter = res.headers?.get?.('retry-after');
+  const remaining = res.headers?.get?.('x-ratelimit-remaining');
+  return Boolean(retryAfter) || remaining === '0' || /rate limit/i.test(String(bodyText ?? ''));
+}
+
+export function parseGitHubRetryDelayMs(res, defaultDelayMs = DEFAULT_RATE_LIMIT_DELAY_MS) {
+  const rawRetryAfter = res.headers?.get?.('retry-after');
+  if (rawRetryAfter) {
+    const trimmed = String(rawRetryAfter).trim();
+    const seconds = Number(trimmed);
+    if (trimmed !== '' && Number.isFinite(seconds) && seconds >= 0) {
+      return Math.max(1000, Math.ceil(seconds * 1000));
+    }
+    const parsedDate = Date.parse(trimmed);
+    if (Number.isFinite(parsedDate)) {
+      return Math.max(1000, parsedDate - Date.now());
+    }
+  }
+  const remaining = res.headers?.get?.('x-ratelimit-remaining');
+  const reset = res.headers?.get?.('x-ratelimit-reset');
+  if (remaining === '0' && reset) {
+    const resetSec = Number(String(reset).trim());
+    if (Number.isFinite(resetSec)) {
+      return Math.max(1000, resetSec * 1000 - Date.now() + 1000);
+    }
+  }
+  return defaultDelayMs;
+}
+
+export async function githubRequest(
+  token,
+  url,
+  {
+    method = 'GET',
+    body,
+    fetchImpl = fetch,
+    retries = 3,
+    sleepImpl = (ms) => new Promise((r) => setTimeout(r, ms)),
+    defaultRateLimitDelayMs = DEFAULT_RATE_LIMIT_DELAY_MS,
+  } = {},
+) {
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const res = await fetchImpl(url, {
       method,
@@ -143,8 +192,12 @@ async function githubRequest(token, url, { method = 'GET', body, fetchImpl = fet
       return res.status === 204 ? null : res.json();
     }
     const text = await res.text();
-    if ((res.status >= 500 || res.status === 429) && attempt < retries) {
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    const isRateLimit = isGitHubRateLimitResponse(res, text);
+    if ((res.status >= 500 || isRateLimit) && attempt < retries) {
+      const waitMs = isRateLimit
+        ? parseGitHubRetryDelayMs(res, defaultRateLimitDelayMs)
+        : 1000 * (attempt + 1);
+      await sleepImpl(waitMs);
       continue;
     }
     throw new Error(`GitHub API ${method} ${url} failed (${res.status}): ${text}`);
@@ -167,66 +220,99 @@ async function listAllLabels(token, owner, repo, fetchImpl = fetch) {
   return labels;
 }
 
-async function migrateLabelIssues(token, owner, repo, fromLabel, toLabel, fetchImpl = fetch) {
-  for (let batch = 0; batch < 50; batch += 1) {
-    const q = encodeURIComponent(fromLabel);
+export async function migrateLabelIssues(
+  token,
+  owner,
+  repo,
+  fromLabel,
+  toLabel,
+  { fetchImpl = fetch, sleepImpl, maxBatches = 50, pageSize = 100 } = {},
+) {
+  const q = encodeURIComponent(fromLabel);
+  let completed = false;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
     const items = await githubRequest(
       token,
-      `https://api.github.com/repos/${owner}/${repo}/issues?state=all&labels=${q}&per_page=100&page=1`,
-      { fetchImpl },
+      `https://api.github.com/repos/${owner}/${repo}/issues?state=all&labels=${q}&per_page=${pageSize}&page=1`,
+      { fetchImpl, ...(sleepImpl ? { sleepImpl } : {}) },
     );
     if (items.length === 0) {
+      completed = true;
       break;
     }
     for (const item of items) {
       await githubRequest(
         token,
         `https://api.github.com/repos/${owner}/${repo}/issues/${item.number}/labels`,
-        { method: 'POST', body: { labels: [toLabel] }, fetchImpl },
+        { method: 'POST', body: { labels: [toLabel] }, fetchImpl, ...(sleepImpl ? { sleepImpl } : {}) },
       );
       await githubRequest(
         token,
         `https://api.github.com/repos/${owner}/${repo}/issues/${item.number}/labels/${encodeURIComponent(fromLabel)}`,
-        { method: 'DELETE', fetchImpl },
+        { method: 'DELETE', fetchImpl, ...(sleepImpl ? { sleepImpl } : {}) },
       );
     }
-    if (items.length < 100) {
+    if (items.length < pageSize) {
+      completed = true;
       break;
+    }
+  }
+  if (!completed) {
+    const remaining = await githubRequest(
+      token,
+      `https://api.github.com/repos/${owner}/${repo}/issues?state=all&labels=${q}&per_page=1&page=1`,
+      { fetchImpl, ...(sleepImpl ? { sleepImpl } : {}) },
+    );
+    if (remaining.length > 0) {
+      throw new Error(
+        `Incomplete label migration for "${fromLabel}" -> "${toLabel}" in ${owner}/${repo}: issues remain after ${maxBatches} batches; aborting source label deletion`,
+      );
     }
   }
 }
 
-export async function applyLabelPlan(token, owner, repo, actions, { fetchImpl = fetch } = {}) {
+export async function applyLabelPlan(
+  token,
+  owner,
+  repo,
+  actions,
+  { fetchImpl = fetch, sleepImpl, maxBatches = 50, pageSize = 100 } = {},
+) {
+  const reqOpts = { fetchImpl, ...(sleepImpl ? { sleepImpl } : {}) };
   for (const action of actions) {
     const base = `https://api.github.com/repos/${owner}/${repo}/labels`;
     if (action.type === 'rename') {
       await githubRequest(token, `${base}/${encodeURIComponent(action.from)}`, {
         method: 'PATCH',
         body: { new_name: action.to, color: action.color, description: action.description },
-        fetchImpl,
+        ...reqOpts,
       });
     } else if (action.type === 'merge_and_delete') {
-      await migrateLabelIssues(token, owner, repo, action.from, action.to, fetchImpl);
+      await migrateLabelIssues(token, owner, repo, action.from, action.to, {
+        ...reqOpts,
+        maxBatches,
+        pageSize,
+      });
       await githubRequest(token, `${base}/${encodeURIComponent(action.from)}`, {
         method: 'DELETE',
-        fetchImpl,
+        ...reqOpts,
       });
     } else if (action.type === 'create') {
       await githubRequest(token, base, {
         method: 'POST',
         body: { name: action.name, color: action.color, description: action.description },
-        fetchImpl,
+        ...reqOpts,
       });
     } else if (action.type === 'update') {
       await githubRequest(token, `${base}/${encodeURIComponent(action.currentName)}`, {
         method: 'PATCH',
         body: { new_name: action.name, color: action.color, description: action.description },
-        fetchImpl,
+        ...reqOpts,
       });
     } else if (action.type === 'delete') {
       await githubRequest(token, `${base}/${encodeURIComponent(action.name)}`, {
         method: 'DELETE',
-        fetchImpl,
+        ...reqOpts,
       });
     }
   }
