@@ -1,0 +1,251 @@
+{
+  "org": "bmad-code-org",
+  "renames": {
+    "bug": "type:bug",
+    "v7perview": "area:migration",
+    "documentation": "type:docs",
+    "docs": "type:docs",
+    "enhancement": "type:feature",
+    "feature": "type:feature",
+    "dependencies": "type:chore",
+    "cli": "area:installer",
+    "fix-in-progress": "status:in-progress",
+    "ide-tool-issue": "area:ide-tool",
+    "area:ticket": "area:tickets",
+    "area:setup": "area:core",
+    "help-wanted": "help wanted",
+    "good-first-issue": "good first issue"
+  },
+  "retire": [
+    "v6",
+    "v6-resolved",
+    "after-beta",
+    "quick-dev",
+    "released",
+    "released on @main",
+    "released on @latest",
+    "released on @beta",
+    "semantic-release",
+    "javascript",
+    "invalid",
+    "question"
+  ],
+  "shared_labels": [
+    {
+      "name": "type:bug",
+      "color": "d73a4a",
+      "description": "Something is not working as documented or expected"
+    },
+    {
+      "name": "type:feature",
+      "color": "0e8a16",
+      "description": "New capability, workflow, or meaningful enhancement"
+    },
+    {
+      "name": "type:docs",
+      "color": "0075ca",
+      "description": "Documentation site, guides, README, or help updates"
+    },
+    {
+      "name": "type:chore",
+      "color": "cfd3d7",
+      "description": "Refactoring, CI, tooling, or dependency maintenance"
+    },
+    {
+      "name": "type:security",
+      "color": "b60205",
+      "description": "Security, safety, or license/trademark compliance issue"
+    },
+    {
+      "name": "status:needs-triage",
+      "color": "d4c5f9",
+      "description": "Newly opened item awaiting maintainer review"
+    },
+    {
+      "name": "status:needs-info",
+      "color": "fbca04",
+      "description": "Waiting on reproduction steps or clarification from reporter"
+    },
+    {
+      "name": "status:confirmed",
+      "color": "1d76db",
+      "description": "Reproduced or accepted by maintainers"
+    },
+    {
+      "name": "status:in-progress",
+      "color": "5319e7",
+      "description": "Actively being worked on"
+    },
+    {
+      "name": "status:blocked",
+      "color": "b60205",
+      "description": "Blocked on an upstream dependency or design decision"
+    },
+    {
+      "name": "priority:critical",
+      "color": "b60205",
+      "description": "Urgent blocker affecting many users or breaking releases"
+    },
+    {
+      "name": "priority:high",
+      "color": "d93f0b",
+      "description": "Important fix or capability needed soon"
+    },
+    {
+      "name": "priority:medium",
+      "color": "fbca04",
+      "description": "Standard priority"
+    },
+    {
+      "name": "priority:low",
+      "color": "c2e0c6",
+      "description": "Nice to have or low urgency"
+    },
+    {
+      "name": "good first issue",
+      "color": "7057ff",
+      "description": "Small, self-contained task well suited for first-time contributors"
+    },
+    {
+      "name": "help wanted",
+      "color": "008672",
+      "description": "Community pull requests welcome"
+    },
+    {
+      "name": "duplicate",
+      "color": "cfd3d7",
+      "description": "Duplicate of an existing issue or pull request"
+    },
+    {
+      "name": "wontfix",
+      "color": "e6e6e6",
+      "description": "Intentionally not planned or out of scope"
+    }
+  ],
+  "area_labels": {
+    "area:core": {
+      "color": "1d76db",
+      "description": "BMad Agent (bmad), setup, config, rendering, and core tools"
+    },
+    "area:planning": {
+      "color": "1d76db",
+      "description": "Mary, John, and Winston planning, research, PRD, and architecture skills"
+    },
+    "area:ux": {
+      "color": "1d76db",
+      "description": "Sally UX/UI design skills, DESIGN.md, and mockups"
+    },
+    "area:tickets": {
+      "color": "1d76db",
+      "description": "Sofia ticket tree, bmad-ticket, tickets.py, and tracker sync"
+    },
+    "area:build": {
+      "color": "1d76db",
+      "description": "Amelia build, bmad-build-auto, code review, walkthrough, and QA skills"
+    },
+    "area:toolsmith": {
+      "color": "1d76db",
+      "description": "Smithy skill, agent, and module authoring in bmad-toolsmith"
+    },
+    "area:evals": {
+      "color": "1d76db",
+      "description": "Skill benchmarks, evals, and quality harnesses"
+    },
+    "area:docs": {
+      "color": "1d76db",
+      "description": "Documentation site (docs.bmad-method.org) and module help files"
+    },
+    "area:installer": {
+      "color": "1d76db",
+      "description": "npx bmad-method installer, CLI, and plugin distribution"
+    },
+    "area:ide-tool": {
+      "color": "1d76db",
+      "description": "AI coding tool compatibility (Claude Code, Cursor, Codex, Antigravity, Copilot)"
+    },
+    "area:migration": {
+      "color": "1d76db",
+      "description": "Upgrading projects or skills across BMad versions (V6 to V7)"
+    },
+    "area:founder": {
+      "color": "1d76db",
+      "description": "Nadia founder advisor module"
+    },
+    "area:creative": {
+      "color": "1d76db",
+      "description": "Clio creative director module"
+    },
+    "area:loop": {
+      "color": "1d76db",
+      "description": "BMad Loop unattended dev-cycle runner and plugins"
+    },
+    "area:tea": {
+      "color": "1d76db",
+      "description": "Murat Test Architect (bmad-tea) module"
+    },
+    "area:gds": {
+      "color": "1d76db",
+      "description": "BMad Game Dev Studio (bmad-gds) module"
+    },
+    "area:media": {
+      "color": "1d76db",
+      "description": "BMad Manticore and agentic media tooling"
+    }
+  },
+  "repos": {
+    "BMAD-METHOD": [
+      "area:core",
+      "area:planning",
+      "area:ux",
+      "area:tickets",
+      "area:build",
+      "area:toolsmith",
+      "area:evals",
+      "area:docs",
+      "area:installer",
+      "area:ide-tool",
+      "area:migration",
+      "area:founder",
+      "area:creative"
+    ],
+    "bmad-installer": [
+      "area:installer",
+      "area:ide-tool",
+      "area:migration",
+      "area:docs"
+    ],
+    "bmad-loop": [
+      "area:loop",
+      "area:ide-tool",
+      "area:docs"
+    ],
+    "bmad-method-test-architecture-enterprise": [
+      "area:tea",
+      "area:docs"
+    ],
+    "bmad-module-game-dev-studio": [
+      "area:gds",
+      "area:docs"
+    ],
+    "bmad-manticore": [
+      "area:media",
+      "area:docs"
+    ],
+    "bmad-module-creative-intelligence-suite": [
+      "area:creative",
+      "area:docs"
+    ],
+    "bmad-plugins": [
+      "area:installer",
+      "area:docs"
+    ],
+    "bmad-utility-skills": [
+      "area:core",
+      "area:docs"
+    ],
+    ".github": [
+      "area:core",
+      "area:docs"
+    ]
+  }
+}

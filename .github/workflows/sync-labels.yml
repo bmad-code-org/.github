@@ -1,0 +1,52 @@
+name: Sync Org Labels
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Single repository name (leave blank to target all repos in labels.json)
+        required: false
+        default: ''
+        type: string
+      apply:
+        description: Apply changes to GitHub (unchecked runs dry-run only)
+        required: false
+        default: false
+        type: boolean
+      prune:
+        description: Delete obsolete labels listed under retire in labels.json
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Run label sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.ORG_LABEL_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ inputs.repo }}
+          APPLY_CHANGES: ${{ inputs.apply }}
+          PRUNE_LEGACY: ${{ inputs.prune }}
+        run: |
+          args=()
+          if [ -n "$TARGET_REPO" ]; then
+            args+=(--repo "$TARGET_REPO")
+          fi
+          if [ "$APPLY_CHANGES" = "true" ]; then
+            args+=(--apply)
+          fi
+          if [ "$PRUNE_LEGACY" = "true" ]; then
+            args+=(--prune)
+          fi
+          node scripts/sync-labels.mjs "${args[@]}"
