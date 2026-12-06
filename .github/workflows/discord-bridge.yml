@@ -1,0 +1,86 @@
+name: Reusable Discord Bridge
+
+on:
+  workflow_call:
+    inputs:
+      max_title:
+        type: number
+        required: false
+        default: 100
+      max_body:
+        type: number
+        required: false
+        default: 250
+      release_alerts_role_id:
+        type: string
+        required: false
+        default: ''
+      release_tag:
+        type: string
+        required: false
+        default: ''
+    secrets:
+      DISCORD_GITHUB_FEED_WEBHOOK:
+        required: false
+      DISCORD_RELEASES_WEBHOOK:
+        required: false
+      DISCORD_SHOWCASE_WEBHOOK:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout org bridge script
+        uses: actions/checkout@v5
+        with:
+          repository: bmad-code-org/.github
+          ref: main
+          sparse-checkout: scripts/discord-bridge.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Route GitHub event to Discord
+        uses: actions/github-script@v8
+        env:
+          DISCORD_GITHUB_FEED_WEBHOOK: ${{ secrets.DISCORD_GITHUB_FEED_WEBHOOK }}
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          DISCORD_SHOWCASE_WEBHOOK: ${{ secrets.DISCORD_SHOWCASE_WEBHOOK }}
+          RELEASE_ALERTS_ROLE_ID: ${{ inputs.release_alerts_role_id }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          MAX_TITLE: ${{ inputs.max_title }}
+          MAX_BODY: ${{ inputs.max_body }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+            const { routeGitHubEvent } = await import(
+              pathToFileURL(path.resolve('scripts/discord-bridge.mjs')).href
+            );
+            let eventContext = context;
+            if (process.env.RELEASE_TAG) {
+              const { data: release } = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag: process.env.RELEASE_TAG,
+              });
+              eventContext = {
+                eventName: 'release',
+                payload: {
+                  action: 'published',
+                  repository: { name: context.repo.repo },
+                  release,
+                },
+              };
+            }
+            await routeGitHubEvent(eventContext, {
+              githubFeedWebhook: process.env.DISCORD_GITHUB_FEED_WEBHOOK || '',
+              releasesWebhook: process.env.DISCORD_RELEASES_WEBHOOK || '',
+              showcaseWebhook: process.env.DISCORD_SHOWCASE_WEBHOOK || '',
+              releaseAlertsRoleId: process.env.RELEASE_ALERTS_ROLE_ID || '',
+              maxTitle: Number(process.env.MAX_TITLE),
+              maxBody: Number(process.env.MAX_BODY),
+            });
